@@ -1,8 +1,9 @@
 import base64
 import hashlib
+import json
 from datetime import datetime, timedelta
 from unittest.mock import Mock, patch
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 from django.contrib import admin
 from django.contrib.auth.models import User
@@ -11,9 +12,11 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .admin import IgazolasAdmin, IgazolasTipusAdmin
+from .jwt_utils import generate_jwt_token
 from .models import (
     Igazolas,
     IgazolasTipus,
+    Mulasztas,
     Osztaly,
     Profile,
     SSOIdentity,
@@ -554,3 +557,61 @@ class AdminPendingCountTests(TestCase):
         request = SimpleNamespace(auth=superuser)
         self.assertEqual(get_classes_overview_stats(request)['classes'][0]['pending_count'], 2)
         self.assertEqual(get_teacher_workload(request)['teachers'][0]['pending_count'], 2)
+
+
+class StudentConsentPrivacyTests(TestCase):
+    def setUp(self):
+        self.student = User.objects.create_user('uploader', password='x')
+        self.classmate = User.objects.create_user('classmate', password='x')
+        self.teacher = User.objects.create_user('homeroom', password='x')
+        self.admin = User.objects.create_superuser('root', password='x')
+        self.profiles = {
+            user: Profile.objects.get_or_create(user=user)[0]
+            for user in (self.student, self.classmate, self.teacher, self.admin)
+        }
+        self.osztaly = Osztaly.objects.create(tagozat='F', kezdes_eve=24)
+        self.osztaly.tanulok.add(self.student, self.classmate)
+        self.osztaly.osztalyfonokok.add(self.teacher)
+        self.tipus = IgazolasTipus.objects.create(nev='Közös verseny', supports_group_absence=True)
+        start = timezone.now()
+        igazolas = Igazolas.objects.create(
+            profile=self.profiles[self.student], eleje=start, vege=start + timedelta(hours=1), tipus=self.tipus,
+        )
+        fields = {
+            'datum': start.date(), 'ora': 1, 'tantargy': 'Matematika', 'tema': 'Teszt',
+            'tipus': 'Hiányzás', 'rogzites_datuma': start.date(), 'matched_igazolas': igazolas,
+        }
+        self.uploaded = Mulasztas.objects.create(uploaded_by_student=self.student, **fields)
+        self.recorded = Mulasztas.objects.create(**fields)
+
+    def call(self, user, method, path, **kwargs):
+        token = generate_jwt_token(user)
+        return getattr(self.client, method)(f'/api{path}', HTTP_AUTHORIZATION=f'Bearer {token}', **kwargs)
+
+    def test_uploaded_absences_are_visible_only_to_the_uploader(self):
+        expected = {
+            self.student: ({self.uploaded.id}, 200, 200),
+            self.classmate: (set(), 404, 404),
+            self.teacher: ({self.recorded.id}, 404, 200),
+            self.admin: ({self.recorded.id}, 404, 200),
+        }
+        for user, (listed, uploaded_status, recorded_status) in expected.items():
+            with self.subTest(user=user.username):
+                response = self.call(user, 'get', '/mulasztas')
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual({item['id'] for item in response.json()}, listed)
+                self.assertEqual(self.call(user, 'get', f'/mulasztas/{self.uploaded.id}').status_code, uploaded_status)
+                self.assertEqual(self.call(user, 'get', f'/mulasztas/{self.recorded.id}').status_code, recorded_status)
+
+    def test_group_igazolas_cannot_be_created_for_other_students(self):
+        start = timezone.now()
+        query = urlencode({
+            'eleje': start.isoformat(), 'vege': (start + timedelta(hours=1)).isoformat(), 'tipus': self.tipus.id,
+        })
+        before = Igazolas.objects.count()
+        response = self.call(
+            self.student, 'post', f'/igazolasok/create-group?{query}',
+            data=json.dumps({'additional_student_ids': [self.classmate.id]}), content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 403, response.content)
+        self.assertEqual(Igazolas.objects.count(), before)
