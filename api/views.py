@@ -429,6 +429,7 @@ def list_profiles(request):
                 'nev': str(osztaly)
             } if osztaly else None,
             'is_studios': profile.is_studios,
+            'is_superuser': profile.user.is_superuser if request.auth.is_superuser else None,
         }
         result.append(profile_data)
     
@@ -4354,7 +4355,7 @@ def get_classes_overview_stats(request):
         
         pending_count = Igazolas.objects.filter(
             profile__user_id__in=student_ids,
-            allapot='Folyamatban'
+            allapot='Függőben'
         ).count()
         
         total_igazolasok = Igazolas.objects.filter(
@@ -4420,7 +4421,7 @@ def get_teacher_workload(request):
         # Pending count
         pending_count = Igazolas.objects.filter(
             profile__user_id__in=student_ids,
-            allapot='Folyamatban'
+            allapot='Függőben'
         ).count()
         
         # Today's stats
