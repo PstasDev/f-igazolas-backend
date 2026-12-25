@@ -680,18 +680,24 @@ def get_osztaly(request, osztaly_id: int):
 
 @api.get("/mulasztas", response={200: List[MulasztasSchema], 401: ErrorResponse}, auth=jwt_auth, tags=["Mulasztas"])
 def list_mulasztas(request):
-    """Get only the current user's or assigned classes' absence records."""
+    """
+    Get the absence records the caller may see.
+
+    Records uploaded by a student from eKréta are visible only to that student,
+    not to teachers or superusers. Manually recorded absences are visible to the
+    assigned class teachers and superusers.
+    """
+    own_uploads = Q(uploaded_by_student=request.auth)
     if request.auth.is_superuser:
-        mulasztasok = Mulasztas.objects.all()
+        visible = own_uploads | Q(uploaded_by_student__isnull=True)
     else:
         teacher_classes = get_assigned_teacher_classes(request.auth)
         student_ids = User.objects.filter(osztaly__in=teacher_classes).values_list('id', flat=True)
-        mulasztasok = Mulasztas.objects.filter(
-            Q(uploaded_by_student=request.auth)
-            | Q(uploaded_by_student_id__in=student_ids)
-            | Q(matched_igazolas__profile__user_id__in=student_ids)
-        ).distinct()
-    return 200, list(mulasztasok)
+        visible = own_uploads | Q(
+            uploaded_by_student__isnull=True,
+            matched_igazolas__profile__user_id__in=student_ids,
+        )
+    return 200, list(Mulasztas.objects.filter(visible).distinct())
 
 
 @api.post("/mulasztas/upload-ekreta", response={200: UploadMulasztasResponse, 400: ErrorResponse, 401: ErrorResponse}, auth=jwt_auth, tags=["Mulasztas - EXPERIMENTAL"])
@@ -929,28 +935,27 @@ def delete_my_mulasztas(request):
 
 @api.get("/mulasztas/{mulasztas_id}", response={200: MulasztasSchema, 401: ErrorResponse, 404: ErrorResponse}, auth=jwt_auth, tags=["Mulasztas"])
 def get_mulasztas(request, mulasztas_id: int):
-    """Get an absence only if the caller owns it or teaches its class."""
+    """
+    Get a single absence record.
+
+    A record uploaded by a student is visible only to that student. A manually
+    recorded one is visible to its student, their class teachers and superusers.
+    """
     mulasztas = get_object_or_404(Mulasztas, id=mulasztas_id)
-    if not request.auth.is_superuser:
-        owner_id = mulasztas.uploaded_by_student_id
-        teacher_can_access = False
-        if owner_id:
-            teacher_can_access = Osztaly.objects.filter(
-                osztalyfonokok=request.auth,
-                tanulok__id=owner_id,
-                archived=False,
-            ).exists()
-        if mulasztas.uploaded_by_student_id != request.auth.id and not teacher_can_access:
-            matched_user_id = mulasztas.matched_igazolas.profile.user_id if mulasztas.matched_igazolas_id else None
-            if matched_user_id != request.auth.id and not (
-                matched_user_id
-                and Osztaly.objects.filter(
-                    osztalyfonokok=request.auth,
-                    tanulok__id=matched_user_id,
-                    archived=False,
-                ).exists()
-            ):
-                return 404, {'error': 'Not found', 'detail': 'Absence not found'}
+    not_found = 404, {'error': 'Not found', 'detail': 'Absence not found'}
+
+    if mulasztas.uploaded_by_student_id:
+        if mulasztas.uploaded_by_student_id != request.auth.id:
+            return not_found
+    elif not request.auth.is_superuser:
+        student_id = mulasztas.matched_igazolas.profile.user_id if mulasztas.matched_igazolas_id else None
+        is_class_teacher_of_student = student_id is not None and Osztaly.objects.filter(
+            osztalyfonokok=request.auth,
+            tanulok__id=student_id,
+            archived=False,
+        ).exists()
+        if student_id != request.auth.id and not is_class_teacher_of_student:
+            return not_found
     return 200, mulasztas
 
 
@@ -5169,7 +5174,7 @@ def get_eligible_classmates(request, igazolas_type_id: int = None, for_studios_o
         }
 
 
-@api.post("/igazolasok/create-group", response={201: dict, 400: ErrorResponse, 401: ErrorResponse, 404: ErrorResponse}, auth=jwt_auth, tags=["Group Absences"])
+@api.post("/igazolasok/create-group", response={201: dict, 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse}, auth=jwt_auth, tags=["Group Absences"])
 def create_group_igazolas(request, eleje: datetime, vege: datetime, tipus: int, 
                           additional_student_ids: List[int] = Body(...),
                           megjegyzes_diak: Optional[str] = None,
@@ -5181,9 +5186,18 @@ def create_group_igazolas(request, eleje: datetime, vege: datetime, tipus: int,
     
     Creates linked igazolás records for the current user and all specified classmates.
     The current user is marked as the group leader.
+
+    Adding other students is disabled until they can accept or decline an
+    igazolás submitted in their name.
     
     Requires authentication.
     """
+    if additional_student_ids:
+        return 403, {
+            'error': 'Forbidden',
+            'detail': 'Submitting an igazolás on behalf of other students is currently disabled'
+        }
+
     # Validate dates
     if eleje >= vege:
         return 400, {
