@@ -26,6 +26,8 @@ def config(key, default=None, cast=None):
         try:
             if cast == bool:
                 # Handle boolean values
+                if isinstance(value, bool):
+                    return value
                 return value.lower() in ('true', '1', 'yes', 'on')
             return cast(value)
         except (ValueError, TypeError) as e:
