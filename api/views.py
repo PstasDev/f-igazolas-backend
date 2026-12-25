@@ -429,6 +429,7 @@ def list_profiles(request):
                 'nev': str(osztaly)
             } if osztaly else None,
             'is_studios': profile.is_studios,
+            'is_superuser': profile.user.is_superuser if request.auth.is_superuser else None,
         }
         result.append(profile_data)
     

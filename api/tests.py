@@ -401,6 +401,7 @@ class SSOLoginTests(TestCase):
 
         self.assertEqual(response.status_code, 302)
         self.assertIn('sso_invalid_state', response['Location'])
+        self.assertRegex(response['Location'], r'sso_ref=[0-9A-F]{8}')
         self.assertFalse(SSOIdentity.objects.exists())
 
     def test_unverified_email_is_not_linked(self):

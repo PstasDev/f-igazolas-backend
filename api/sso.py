@@ -35,12 +35,17 @@ class SSOLoginError(Exception):
 
 
 def _frontend_redirect(error_code=None, ticket=None):
+    """Return the frontend login URL; errors get a reference that also appears in the log."""
     parts = urlsplit(settings.SSO_FRONTEND_URL)
     query = dict(parse_qsl(parts.query, keep_blank_values=True))
     query.pop('sso_error', None)
+    query.pop('sso_ref', None)
     query.pop('sso_ticket', None)
     if error_code:
+        reference = secrets.token_hex(4).upper()
+        logger.warning('SSO login failed (error=%s, ref=%s)', error_code, reference)
         query['sso_error'] = error_code
+        query['sso_ref'] = reference
     if ticket:
         query['sso_ticket'] = ticket
     return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))

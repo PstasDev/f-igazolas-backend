@@ -52,6 +52,7 @@ class ProfileSchema(Schema):
     osztalyom: Optional[OsztalySimpleSchema] = None
     osztalyaim: Optional[List[OsztalySimpleSchema]] = None
     is_studios: bool = False
+    is_superuser: Optional[bool] = None  # Only filled in for superusers
     
     class Config:
         from_attributes = True
