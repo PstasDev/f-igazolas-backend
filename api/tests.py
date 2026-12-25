@@ -528,3 +528,28 @@ class BKKDisruptionHistoryTests(TestCase):
         status_code, _ = bkk_disruption_history(SimpleNamespace(auth=self.current_user), '02-11-2026')
 
         self.assertEqual(status_code, 400)
+
+
+class AdminPendingCountTests(TestCase):
+    def test_pending_count_only_includes_fuggoben(self):
+        from types import SimpleNamespace
+
+        from .views import get_classes_overview_stats, get_teacher_workload
+
+        superuser = User.objects.create_superuser(username='root', password='password')
+        teacher = User.objects.create_user(username='teacher', password='password')
+        student = User.objects.create_user(username='student', password='password')
+        profile = Profile.objects.create(user=student)
+        school_class = Osztaly.objects.create(tagozat='A', kezdes_eve=2024)
+        school_class.tanulok.add(student)
+        school_class.osztalyfonokok.add(teacher)
+        reason_type = IgazolasTipus.objects.create(nev='Orvosi igazolás')
+        now = timezone.now()
+        for allapot in ('Függőben', 'Függőben', 'Elfogadva'):
+            Igazolas.objects.create(
+                profile=profile, eleje=now, vege=now + timedelta(hours=1), tipus=reason_type, allapot=allapot
+            )
+
+        request = SimpleNamespace(auth=superuser)
+        self.assertEqual(get_classes_overview_stats(request)['classes'][0]['pending_count'], 2)
+        self.assertEqual(get_teacher_workload(request)['teachers'][0]['pending_count'], 2)
