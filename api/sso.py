@@ -1,8 +1,10 @@
 import base64
 import hashlib
 import logging
+import re
 import secrets
 from datetime import timedelta
+from typing import Optional
 from urllib.parse import parse_qsl, quote_plus, urlencode, urlsplit, urlunsplit
 
 import jwt
@@ -10,12 +12,12 @@ import requests
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import IntegrityError, transaction
-from django.http import HttpResponseRedirect
+from django.http import HttpResponse, HttpResponseRedirect
 from django.utils import timezone
 from ninja import Schema
 from pydantic import Field
 
-from .jwt_utils import decode_jwt_token, generate_jwt_token
+from .app_sessions import SessionKind, start_session, token_payload
 from .models import Profile, SSOIdentity, SSOLoginFlow, SSOLoginTicket
 from .schemas import ErrorResponse, TokenResponse
 
@@ -23,10 +25,15 @@ logger = logging.getLogger(__name__)
 
 LOGIN_FLOW_LIFETIME = timedelta(minutes=10)
 LOGIN_TICKET_LIFETIME = timedelta(minutes=2)
+# Egy SHA-256 lenyomat base64url alakban, kitöltés nélkül
+CHALLENGE_PATTERN = re.compile(r'[A-Za-z0-9_-]{43}')
 
 
 class SSOTicketRequest(Schema):
     ticket: str = Field(min_length=32, max_length=128)
+    # Az új app ezzel bizonyítja, hogy ő kérte a belépést
+    verifier: Optional[str] = Field(default=None, min_length=43, max_length=128)
+    session: Optional[SessionKind] = None
 
 
 class SSOLoginError(Exception):
@@ -34,9 +41,19 @@ class SSOLoginError(Exception):
         self.error_code = error_code
 
 
-def _frontend_redirect(error_code=None, ticket=None):
-    """Return the frontend login URL; errors get a reference that also appears in the log."""
-    parts = urlsplit(settings.SSO_FRONTEND_URL)
+class AppRedirect(HttpResponseRedirect):
+    """Redirect that may also open the app's own URL scheme."""
+    allowed_schemes = ['http', 'https', 'igazolaskezelo']
+
+
+def _s256(verifier):
+    digest = hashlib.sha256(verifier.encode('utf-8')).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b'=').decode('ascii')
+
+
+def _frontend_redirect(error_code=None, ticket=None, return_url=''):
+    """Return the login URL to go back to; errors get a reference that also appears in the log."""
+    parts = urlsplit(return_url or settings.SSO_FRONTEND_URL)
     query = dict(parse_qsl(parts.query, keep_blank_values=True))
     query.pop('sso_error', None)
     query.pop('sso_ref', None)
@@ -67,7 +84,7 @@ def _get_provider_metadata():
     return metadata
 
 
-def _create_login_ticket(user):
+def _create_login_ticket(user, app_challenge=''):
     raw_ticket = secrets.token_urlsafe(32)
     token_hash = hashlib.sha256(raw_ticket.encode('utf-8')).hexdigest()
     with transaction.atomic():
@@ -75,12 +92,13 @@ def _create_login_ticket(user):
         SSOLoginTicket.objects.create(
             token_hash=token_hash,
             user=user,
+            app_challenge=app_challenge,
             expires_at=timezone.now() + LOGIN_TICKET_LIFETIME,
         )
     return raw_ticket
 
 
-def _create_login_flow(state, nonce, verifier):
+def _create_login_flow(state, nonce, verifier, return_url='', app_challenge=''):
     state_hash = hashlib.sha256(state.encode('utf-8')).hexdigest()
     with transaction.atomic():
         SSOLoginFlow.objects.filter(expires_at__lte=timezone.now()).delete()
@@ -88,6 +106,8 @@ def _create_login_flow(state, nonce, verifier):
             state_hash=state_hash,
             nonce=nonce,
             code_verifier=verifier,
+            return_url=return_url,
+            app_challenge=app_challenge,
             expires_at=timezone.now() + LOGIN_FLOW_LIFETIME,
         )
 
@@ -104,10 +124,8 @@ def _consume_login_flow(state):
             flow.delete()
             return None
 
-        nonce = flow.nonce
-        verifier = flow.code_verifier
         flow.delete()
-        return nonce, verifier
+        return flow
 
 
 def _token_endpoint_auth():
@@ -192,7 +210,17 @@ def _validate_id_token(id_token, metadata, nonce):
 
 def register_sso_endpoints(api):
     @api.get('/auth/sso/start', auth=None, tags=['Authentication'])
-    def sso_login_start(request):
+    def sso_login_start(request, return_to: str = '', challenge: str = ''):
+        # A régi weboldal paraméter nélkül hívja. Az appnak engedélyezett címet és
+        # lenyomatot kell küldenie, így az elfogott belépőjegy másnak nem használható.
+        if (return_to or challenge) and not (
+            return_to in settings.SSO_RETURN_URLS and CHALLENGE_PATTERN.fullmatch(challenge)
+        ):
+            return HttpResponseRedirect(_frontend_redirect('sso_invalid_request'))
+
+        def fail(error_code):
+            return AppRedirect(_frontend_redirect(error_code, return_url=return_to))
+
         if (
             not settings.SSO_CLIENT_ID
             or (
@@ -200,22 +228,18 @@ def register_sso_endpoints(api):
                 and not settings.SSO_CLIENT_SECRET
             )
         ):
-            return HttpResponseRedirect(_frontend_redirect('sso_not_configured'))
+            return fail('sso_not_configured')
 
         try:
             metadata = _get_provider_metadata()
         except (requests.RequestException, ValueError) as error:
             logger.error('Unable to load OIDC provider metadata: %s', error)
-            return HttpResponseRedirect(_frontend_redirect('sso_unavailable'))
+            return fail('sso_unavailable')
 
         state = secrets.token_urlsafe(32)
         nonce = secrets.token_urlsafe(32)
         verifier = secrets.token_urlsafe(64)
-        challenge = base64.urlsafe_b64encode(
-            hashlib.sha256(verifier.encode('ascii')).digest()
-        ).rstrip(b'=').decode('ascii')
-
-        _create_login_flow(state, nonce, verifier)
+        _create_login_flow(state, nonce, verifier, return_to, challenge)
 
         authorization_params = {
             'response_type': 'code',
@@ -224,7 +248,7 @@ def register_sso_endpoints(api):
             'scope': settings.SSO_SCOPES,
             'state': state,
             'nonce': nonce,
-            'code_challenge': challenge,
+            'code_challenge': _s256(verifier),
             'code_challenge_method': 'S256',
         }
         parts = urlsplit(metadata['authorization_endpoint'])
@@ -243,12 +267,15 @@ def register_sso_endpoints(api):
         login_flow = _consume_login_flow(state)
         if not login_flow:
             return HttpResponseRedirect(_frontend_redirect('sso_invalid_state'))
-        nonce, verifier = login_flow
+        nonce, verifier = login_flow.nonce, login_flow.code_verifier
+
+        def fail(error_code):
+            return AppRedirect(_frontend_redirect(error_code, return_url=login_flow.return_url))
 
         if error:
-            return HttpResponseRedirect(_frontend_redirect('sso_cancelled'))
+            return fail('sso_cancelled')
         if not code or not nonce or not verifier:
-            return HttpResponseRedirect(_frontend_redirect('sso_failed'))
+            return fail('sso_failed')
 
         try:
             metadata = _get_provider_metadata()
@@ -282,7 +309,7 @@ def register_sso_endpoints(api):
                     token_response.status_code,
                     provider_error,
                 )
-                return HttpResponseRedirect(_frontend_redirect('sso_token_rejected'))
+                return fail('sso_token_rejected')
 
             token_data = token_response.json()
             id_token = token_data.get('id_token')
@@ -290,10 +317,10 @@ def register_sso_endpoints(api):
                 raise ValueError('The OIDC token response did not contain an ID token.')
             claims = _validate_id_token(id_token, metadata, nonce)
             user = _resolve_user(settings.SSO_ISSUER.rstrip('/'), claims)
-            ticket = _create_login_ticket(user)
-            return HttpResponseRedirect(_frontend_redirect(ticket=ticket))
+            ticket = _create_login_ticket(user, login_flow.app_challenge)
+            return AppRedirect(_frontend_redirect(ticket=ticket, return_url=login_flow.return_url))
         except SSOLoginError as error:
-            return HttpResponseRedirect(_frontend_redirect(error.error_code))
+            return fail(error.error_code)
         except (
             requests.RequestException,
             jwt.PyJWTError,
@@ -301,7 +328,7 @@ def register_sso_endpoints(api):
             KeyError,
         ) as error:
             logger.warning('OIDC login callback failed: %s', error)
-            return HttpResponseRedirect(_frontend_redirect('sso_failed'))
+            return fail('sso_failed')
 
     @api.post(
         '/auth/sso/exchange',
@@ -309,7 +336,7 @@ def register_sso_endpoints(api):
         auth=None,
         tags=['Authentication'],
     )
-    def sso_login_exchange(request, data: SSOTicketRequest):
+    def sso_login_exchange(request, response: HttpResponse, data: SSOTicketRequest):
         token_hash = hashlib.sha256(data.ticket.encode('utf-8')).hexdigest()
         try:
             with transaction.atomic():
@@ -325,6 +352,13 @@ def register_sso_endpoints(api):
 
                 user = User.objects.get(pk=login_ticket.user_id)
                 login_ticket.delete()
+                if login_ticket.app_challenge and not secrets.compare_digest(
+                    login_ticket.app_challenge, _s256(data.verifier or '')
+                ):
+                    return 400, {
+                        'error': 'Invalid ticket',
+                        'detail': 'A bejelentkezést nem ez az app kérte. Próbáld újra.',
+                    }
                 if not user.is_active:
                     return 401, {
                         'error': 'Unauthorized',
@@ -336,8 +370,7 @@ def register_sso_endpoints(api):
                 profile, _ = Profile.objects.get_or_create(user=user)
                 profile.login_count += 1
                 profile.save(update_fields=['login_count'])
-                token = generate_jwt_token(user)
-                payload = decode_jwt_token(token)
+                refresh_token = start_session(request, response, user, data.session)
         except SSOLoginTicket.DoesNotExist:
             return 400, {
                 'error': 'Invalid ticket',
@@ -349,10 +382,4 @@ def register_sso_endpoints(api):
                 'detail': 'A felhasználói fiók nem található.',
             }
 
-        return 200, {
-            'token': token,
-            'user_id': user.id,
-            'username': user.username,
-            'iat': payload['iat'],
-            'exp': payload['exp'],
-        }
+        return 200, token_payload(user, refresh_token)

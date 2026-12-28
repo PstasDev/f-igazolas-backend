@@ -24,6 +24,9 @@ class SSOLoginFlow(models.Model):
     state_hash = models.CharField(max_length=64, primary_key=True)
     nonce = models.CharField(max_length=128)
     code_verifier = models.CharField(max_length=128)
+    # Üres, ha a belépést a régi weboldal kérte
+    return_url = models.CharField(max_length=255, blank=True, default='')
+    app_challenge = models.CharField(max_length=64, blank=True, default='')
     expires_at = models.DateTimeField(db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -31,7 +34,17 @@ class SSOLoginFlow(models.Model):
 class SSOLoginTicket(models.Model):
     token_hash = models.CharField(max_length=64, primary_key=True)
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='sso_login_tickets')
+    app_challenge = models.CharField(max_length=64, blank=True, default='')
     expires_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class AppSession(models.Model):
+    """Az új app visszavonható munkamenete. A kulcsnak csak a lenyomatát tároljuk."""
+    token_hash = models.CharField(max_length=64, primary_key=True)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='app_sessions')
+    auth_hash = models.CharField(max_length=128)
+    expires_at = models.DateTimeField(db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
 

@@ -1,7 +1,7 @@
 from ninja import Schema
 from datetime import datetime
 from datetime import date as DateType
-from typing import Optional, List
+from typing import List, Literal, Optional
 
 
 # User schemas
@@ -20,6 +20,8 @@ class UserSchema(Schema):
 class LoginRequest(Schema):
     username: str
     password: str
+    # Az új app tartós munkamenetet is kér; lásd app_sessions.py
+    session: Optional[Literal['token', 'cookie']] = None
 
 
 class TokenResponse(Schema):
@@ -28,6 +30,7 @@ class TokenResponse(Schema):
     username: str
     iat: int
     exp: int
+    refresh_token: Optional[str] = None
 
 
 class ErrorResponse(Schema):

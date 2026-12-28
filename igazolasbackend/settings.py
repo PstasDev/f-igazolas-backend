@@ -191,6 +191,15 @@ SSO_FRONTEND_URL = config(
     default='http://localhost:3000/login' if DEBUG else 'https://igazolas.szlg.info/login',
 )
 
+# Az új app visszatérési címei az SZLG+ belépés után. Csak pontos egyezést fogadunk el.
+SSO_RETURN_URLS = config(
+    'SSO_RETURN_URLS',
+    default='igazolaskezelo://belepes' + (',http://localhost:8190/belepes' if DEBUG else ''),
+    cast=lambda v: [s.strip() for s in v.split(',') if s.strip()],
+)
+# Ennyi nap kihagyás után kell újra belépni az appban
+APP_SESSION_DAYS = config('APP_SESSION_DAYS', default=60, cast=int)
+
 # CORS Configuration
 CORS_ALLOW_ALL_ORIGINS = config('CORS_ALLOW_ALL_ORIGINS', default=True, cast=bool)  # In production, specify allowed origins
 CORS_ALLOW_CREDENTIALS = config('CORS_ALLOW_CREDENTIALS', default=True, cast=bool)

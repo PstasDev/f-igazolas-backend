@@ -1,5 +1,6 @@
+import time
+
 import jwt
-import datetime
 from django.conf import settings
 
 
@@ -13,14 +14,13 @@ def generate_jwt_token(user):
     Returns:
         str: JWT token containing user_id, username, iat, and exp
     """
-    now = datetime.datetime.utcnow()
-    expiration = now + datetime.timedelta(seconds=settings.JWT_EXPIRATION_DELTA)
+    now = int(time.time())
     
     payload = {
         'user_id': user.id,
         'username': user.username,
-        'iat': int(now.timestamp()),
-        'exp': int(expiration.timestamp())
+        'iat': now,
+        'exp': now + settings.JWT_EXPIRATION_DELTA
     }
     
     token = jwt.encode(

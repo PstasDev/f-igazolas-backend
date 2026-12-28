@@ -62,7 +62,6 @@ from .schemas import (
     ChangeNoteSchema, ChangeNoteCreateRequest, ChangeNoteUpdateRequest,
     ChangeNoteImageUploadResponse
 )
-from .jwt_utils import generate_jwt_token, decode_jwt_token
 from .authentication import JWTAuth
 from .email_utils import (
     send_otp_email, send_password_changed_notification,
@@ -102,6 +101,9 @@ register_passkey_endpoints(api, jwt_auth)
 
 from .sso import register_sso_endpoints  # noqa: E402
 register_sso_endpoints(api)
+
+from .app_sessions import register_session_endpoints, start_session, token_payload  # noqa: E402
+register_session_endpoints(api)
 
 
 # BKK GTFS-RT Endpoints
@@ -350,11 +352,12 @@ def is_igazolas_tipus_allowed_for_class(tipus: IgazolasTipus, osztaly: Optional[
 # Authentication Endpoints
 
 @api.post("/login", response={200: TokenResponse, 401: ErrorResponse}, auth=None, tags=["Authentication"])
-def login(request, data: LoginRequest):
+def login(request, response: HttpResponse, data: LoginRequest):
     """
     Login endpoint that returns JWT token.
     
     Returns JWT token containing user_id, username, iat, and exp.
+    The new app also asks for a renewable session (see app_sessions.py).
     """
     user = authenticate(username=data.username, password=data.password)
     
@@ -379,19 +382,7 @@ def login(request, data: LoginRequest):
     profile.login_count += 1
     profile.save(update_fields=['login_count'])
     
-    # Generate JWT token
-    token = generate_jwt_token(user)
-    
-    # Decode to get iat and exp
-    payload = decode_jwt_token(token)
-    
-    return 200, {
-        'token': token,
-        'user_id': user.id,
-        'username': user.username,
-        'iat': payload['iat'],
-        'exp': payload['exp']
-    }
+    return 200, token_payload(user, start_session(request, response, user, data.session))
 
 
 # Profile Endpoints
