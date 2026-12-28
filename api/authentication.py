@@ -37,6 +37,7 @@ class JWTAuth(HttpBearer):
             
             # Fetch user from database
             try:
+                from .elozmenyek import set_vegrehajto
                 from .models import Profile
                 
                 user = User.objects.get(pk=user_id, is_active=True)
@@ -56,6 +57,8 @@ class JWTAuth(HttpBearer):
                     pass
                 profile.save(update_fields=['login_count'])
                 
+                # Az igazolások előzményeiben ő lesz a végrehajtó
+                set_vegrehajto(user)
                 return user
             except User.DoesNotExist:
                 return None

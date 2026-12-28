@@ -367,6 +367,34 @@ class Igazolas(models.Model):
         verbose_name_plural = 'Igazolások'
 
 
+class IgazolasEsemeny(models.Model):
+    """Egy igazolás előzménye. Az api/elozmenyek.py írja, kézzel nem módosítható, az igazolással együtt törlődik."""
+    BEADVA = 'beadva'
+    MODOSITVA = 'modositva'
+    VISSZAKULDVE = 'visszakuldve'
+    UJRAKULDVE = 'ujrakuldve'
+    ELFOGADVA = 'elfogadva'
+    ELUTASITVA = 'elutasitva'
+    FUGGOBEN = 'fuggoben'
+    MEGJEGYZES = 'megjegyzes'
+    VISSZAVONVA = 'visszavonva'
+
+    igazolas = models.ForeignKey(Igazolas, on_delete=models.CASCADE, related_name='esemenyek')
+    esemeny = models.CharField(max_length=20)
+    idopont = models.DateTimeField(auto_now_add=True)
+    vegrehajto = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    rendszer = models.BooleanField(default=False)  # Nem egy felhasználó, hanem pl. az FTV Sync módosította
+    regi_allapot = models.CharField(max_length=50, null=True, blank=True)
+    uj_allapot = models.CharField(max_length=50, null=True, blank=True)
+    megjegyzes = models.TextField(null=True, blank=True)
+    valtozasok = models.JSONField(null=True, blank=True)  # {mező: [régi, új]}
+
+    class Meta:
+        verbose_name = 'Igazolás előzmény'
+        verbose_name_plural = 'Igazolás előzmények'
+        ordering = ['idopont', 'id']
+
+
 # Password Reset Models
 
 class PasswordResetOTP(models.Model):

@@ -23,7 +23,9 @@ from .models import (
     TanitasiSzunet, Override, PermissionChangeLog,
     ChangeNote, ChangeNoteImage
 )
+from .elozmenyek import elozmenyek
 from .schemas import (
+    IgazolasEsemenySchema,
     LoginRequest, TokenResponse, ErrorResponse,
     ProfileSchema, OsztalySchema, MulasztasSchema,
     IgazolasTipusSchema, IgazolasSchema, IgazolasCreateRequest, IgazolasEditRequest,
@@ -1807,6 +1809,22 @@ def bulk_quick_action_igazolas(request, data: BulkQuickActionRequest):
         'failed_ids': failed_ids,
         'message': f'Updated {updated_count} igazolas(ok) to {data.action}'
     }
+
+
+@api.get("/igazolas/{igazolas_id}/elozmenyek", response={200: List[IgazolasEsemenySchema], 401: ErrorResponse, 404: ErrorResponse}, auth=jwt_auth, tags=["Igazolas"])
+def get_igazolas_elozmenyek(request, igazolas_id: int):
+    """Az igazolás idővonala. Csak a diák és a saját osztályfőnöke látja, az adminisztrátor nem."""
+    igazolas = Igazolas.objects.select_related('profile__user').filter(id=igazolas_id).first()
+    if igazolas is None or (
+        igazolas.profile.user_id != request.auth.id
+        and not Osztaly.objects.filter(
+            osztalyfonokok=request.auth,
+            tanulok=igazolas.profile.user,
+            archived=False,
+        ).exists()
+    ):
+        return 404, {'error': 'Not found', 'detail': 'Igazolás not found'}
+    return 200, elozmenyek(igazolas)
 
 
 @api.post("/igazolas/{igazolas_id}/undo", response={200: IgazolasUndoResponse, 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse}, auth=jwt_auth, tags=["Igazolas"])

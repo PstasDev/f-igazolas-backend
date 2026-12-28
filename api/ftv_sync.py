@@ -11,6 +11,7 @@ from django.contrib.auth.models import User
 from django.db import transaction
 from typing import Dict, List, Optional
 
+from .elozmenyek import vegrehajto
 from .models import Osztaly, Profile, Igazolas, IgazolasTipus, FTVSyncMetadata
 
 logger = logging.getLogger(__name__)
@@ -388,6 +389,7 @@ def get_or_create_ftv_igazolas_tipus() -> IgazolasTipus:
     return tipus
 
 
+@vegrehajto(None)
 def sync_ftv_absence(ftv_absence: Dict, user: User, ftv_tipus: IgazolasTipus) -> Igazolas:
     """
     Sync or update a single FTV absence record.

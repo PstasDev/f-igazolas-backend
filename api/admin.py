@@ -537,6 +537,11 @@ class IgazolasAdmin(admin.ModelAdmin):
 
     sensitive_fields = frozenset({'megjegyzes_diak', 'image', 'image_preview', 'imgDriveURL'})
 
+    def save_model(self, request, obj, form, change):
+        from .elozmenyek import vegrehajto
+        with vegrehajto(request.user):
+            super().save_model(request, obj, form, change)
+
     def can_view_sensitive_fields(self, request, obj):
         """Only the student or a homeroom teacher of the student's class may view these fields."""
         user = getattr(request, 'user', None)

@@ -186,6 +186,15 @@ class QuickActionRequest(Schema):
     megjegyzes_tanar: Optional[str] = None  # Optional teacher comment, e.g. hiánypótlás reason
 
 
+class IgazolasEsemenySchema(Schema):
+    esemeny: str
+    idopont: Optional[datetime] = None  # None: csak a nap ismert
+    nap: DateType
+    vegrehajto: Optional[str] = None  # Név, vagy 'rendszer'
+    megjegyzes: Optional[str] = None
+    valtozasok: dict = {}  # {mező: [régi, új]}
+
+
 class BulkQuickActionRequest(Schema):
     action: str  # 'Elfogadva' or 'Elutasítva'
     ids: List[int]  # List of igazolas IDs
