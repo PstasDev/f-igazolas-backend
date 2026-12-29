@@ -23,6 +23,7 @@ from .models import (
     TanitasiSzunet, Override, PermissionChangeLog,
     ChangeNote, ChangeNoteImage
 )
+from .bkk import fetch_bkk_delays
 from .elozmenyek import elozmenyek
 from .schemas import (
     IgazolasEsemenySchema,
@@ -189,6 +190,18 @@ def bkk_vehicle_positions(request):
     except requests.RequestException as e:
         logger.error(f"Error fetching BKK VehiclePositions: {str(e)}")
         return HttpResponse("Error fetching BKK data", status=500, content_type="text/plain")
+
+
+@api.get("/bkk/delays", response={200: dict, 401: ErrorResponse, 502: ErrorResponse}, auth=jwt_auth, tags=["BKK"])
+def bkk_delays(request):
+    """Average delay in minutes per running trip. The raw BKK feed is several megabytes, this is a few kilobytes."""
+    try:
+        delays = fetch_bkk_delays(settings.BKK_TOKEN)
+    except requests.RequestException as e:
+        # The exception text contains the URL with the key
+        logger.error("Error fetching BKK delays: %s", type(e).__name__)
+        return 502, {'error': 'BKK unavailable', 'detail': 'Error fetching BKK data'}
+    return 200, {'delays': delays}
 
 
 @api.get(
