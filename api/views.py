@@ -23,6 +23,7 @@ from .models import (
     TanitasiSzunet, Override, PermissionChangeLog,
     ChangeNote, ChangeNoteImage
 )
+from . import bkk_menetrend
 from .bkk import fetch_bkk_delays
 from .elozmenyek import elozmenyek
 from .schemas import (
@@ -194,14 +195,20 @@ def bkk_vehicle_positions(request):
 
 @api.get("/bkk/delays", response={200: dict, 401: ErrorResponse, 502: ErrorResponse}, auth=jwt_auth, tags=["BKK"])
 def bkk_delays(request):
-    """Average delay in minutes per running trip. The raw BKK feed is several megabytes, this is a few kilobytes."""
+    """Current delay in minutes per running trip, and what BKK shows where it differs. The raw BKK feed is several megabytes, this is a few kilobytes."""
     try:
-        delays = fetch_bkk_delays(settings.BKK_TOKEN)
+        delays, shown = fetch_bkk_delays(settings.BKK_TOKEN)
     except requests.RequestException as e:
         # The exception text contains the URL with the key
         logger.error("Error fetching BKK delays: %s", type(e).__name__)
         return 502, {'error': 'BKK unavailable', 'detail': 'Error fetching BKK data'}
-    return 200, {'delays': delays}
+    return 200, {'delays': delays, 'shown': shown}
+
+
+@api.get("/bkk/routes", response={200: dict, 401: ErrorResponse}, auth=jwt_auth, tags=["BKK"])
+def bkk_routes(request):
+    """Route names from the published timetable. Empty until the first refresh."""
+    return 200, {'routes': bkk_menetrend.routes()}
 
 
 @api.get(

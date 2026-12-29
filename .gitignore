@@ -10,3 +10,5 @@ api/migrations/__pycache__/
 *.pyd
 
 .env
+/bkk_menetrend.sqlite3*
+/.bkk-*
