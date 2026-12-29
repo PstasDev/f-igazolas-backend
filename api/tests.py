@@ -451,7 +451,6 @@ class SSOLoginTests(TestCase):
         self.assertEqual(headers, {})
 
 
-@override_settings(USE_TZ=True)
 class BKKDisruptionHistoryTests(TestCase):
     def setUp(self):
         self.current_user = User.objects.create_user(username='current-student')
@@ -461,8 +460,8 @@ class BKKDisruptionHistoryTests(TestCase):
         self.other_profile_one = Profile.objects.create(user=self.other_user_one)
         self.other_profile_two = Profile.objects.create(user=self.other_user_two)
         self.koezlekedes = IgazolasTipus.objects.create(nev='Közlekedés')
-        self.period_start = timezone.make_aware(datetime(2026, 11, 2, 8, 0))
-        self.period_end = timezone.make_aware(datetime(2026, 11, 2, 9, 0))
+        self.period_start = datetime(2026, 11, 2, 8, 0)
+        self.period_end = datetime(2026, 11, 2, 9, 0)
 
     def create_disruption_igazolas(self, profile, alert_id='bkk-alert-1', active_date='2026-11-02'):
         return Igazolas.objects.create(

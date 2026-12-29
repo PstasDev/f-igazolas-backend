@@ -235,8 +235,9 @@ def bkk_disruption_history(request, date: str):
         except (TypeError, ValueError):
             return None
 
-    day_start = timezone.make_aware(datetime.combine(requested_date, datetime.min.time()))
-    day_end = timezone.make_aware(datetime.combine(requested_date, datetime.max.time()))
+    # Naive on purpose: with USE_TZ=False the database refuses aware datetimes
+    day_start = datetime.combine(requested_date, datetime.min.time())
+    day_end = datetime.combine(requested_date, datetime.max.time())
 
     grouped_alerts = {}
     records = Igazolas.objects.filter(

@@ -10,23 +10,32 @@ _ENTITY = re.compile(r'^entity \{.*?^\}', re.M | re.S)
 _TRIP = re.compile(r'\btrip_id: "([^"]+)"')
 _STOP = re.compile(r'stop_time_update \{.*?^    \}', re.M | re.S)
 _ACTUAL = re.compile(r'\barrival \{[^}]*?\btime: (\d+)')
+_FEED_TIME = re.compile(r'^  timestamp: (\d+)', re.M)
 _SCHEDULED = re.compile(r'\bscheduled_arrival \{[^}]*?\btime: (\d+)')
 
 
 def parse_delays(text: str) -> dict:
-    """Menetenként az átlagos eltérés a menetrendtől, percben. Negatív, ha a jármű siet."""
+    """Menetenként a mostani eltérés a menetrendtől, percben. Negatív, ha a jármű siet.
+
+    A következő megálló számít. A menet átlaga eltüntetné a késést, mert a BKK előrejelzése
+    a végállomásig rendszerint behozza: egy most 15 percet késő busz átlaga 2 perc alatt is lehet.
+    """
+    feed_time = _FEED_TIME.search(text)
+    now = int(feed_time[1]) if feed_time else time.time()
     delays = {}
     for entity in _ENTITY.findall(text):
         trip = _TRIP.search(entity)
         if not trip:
             continue
-        differences = []
+        current = None
         for stop in _STOP.findall(entity):
             actual, scheduled = _ACTUAL.search(stop), _SCHEDULED.search(stop)
             if actual and scheduled:
-                differences.append(int(actual[1]) - int(scheduled[1]))
-        if differences:
-            delays[trip[1]] = round(sum(differences) / len(differences) / 60)
+                current = int(actual[1]) - int(scheduled[1])
+                if int(actual[1]) >= now:
+                    break
+        if current is not None:
+            delays[trip[1]] = round(current / 60)
     return delays
 
 

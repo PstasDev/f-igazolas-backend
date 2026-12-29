@@ -38,8 +38,8 @@ def trip(trip_id, *stops):
 
 
 FEED = (
-    'header {\n  gtfs_realtime_version: "2.0"\n}\n'
-    + trip('kesik', stop(1300, 1000), stop(1660, 1240))
+    'header {\n  gtfs_realtime_version: "2.0"\n  timestamp: 1500      # 2026-12-28 23:25:00 +0000\n}\n'
+    + trip('kesik', stop(1300, 1000), stop(1660, 1240), stop(2000, 1990))
     + trip('siet', stop(1000, 1120))
     + trip('nincsterv', stop(1000))
     + 'entity {\n  id: "Shape-1"\n  shape {\n    shape_id: "1"\n  }\n}\n'
@@ -53,7 +53,7 @@ class BkkDelayTests(TestCase):
         self.headers = {'Authorization': f'Bearer {generate_jwt_token(user)}'}
 
     def test_parse(self):
-        self.assertEqual(parse_delays(FEED), {'kesik': 6, 'siet': -2})
+        self.assertEqual(parse_delays(FEED), {'kesik': 7, 'siet': -2})
         self.assertEqual(parse_delays(''), {})
 
     def test_login_required(self):
@@ -63,7 +63,7 @@ class BkkDelayTests(TestCase):
         with self.settings(BKK_TOKEN='x'), patch('api.bkk.requests.get', return_value=Mock(text=FEED)) as get:
             for _ in range(2):
                 r = self.client.get('/api/bkk/delays', headers=self.headers)
-                self.assertEqual((r.status_code, r.json()), (200, {'delays': {'kesik': 6, 'siet': -2}}))
+                self.assertEqual((r.status_code, r.json()), (200, {'delays': {'kesik': 7, 'siet': -2}}))
         self.assertEqual(get.call_count, 1)
 
     @patch('api.views.fetch_bkk_delays', side_effect=requests.ConnectionError('https://go.bkk.hu/?key=titok'))
