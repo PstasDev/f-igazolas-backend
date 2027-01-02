@@ -52,7 +52,8 @@ def _atalakit(adat):
     Az SZLG+ válasza a /tanev_rendje formájában.
 
     Ami nem a négy nagy szünet egyike, az naponként kivétel lesz, mert az appok csak ezeket
-    a típusokat veszik szünetnek.
+    a típusokat veszik szünetnek. A tanítás nélküli munkanapon nincs tanóra, de a jelenlét
+    kötelező, a hiányzást igazolni kell.
     """
     elso, utolso = _nap(adat['first_day']), _nap(adat['last_day'])
     szunetek, kivetelek = [], []
@@ -63,9 +64,9 @@ def _atalakit(adat):
             'from_date': tol, 'to_date': ig, 'description': None,
         })
 
-    def kivetel(nap, van_tanitas, indok):
+    def kivetel(nap, kotelezo, indok):
         kivetelek.append({
-            'date': nap, 'is_required': van_tanitas,
+            'date': nap, 'is_required': kotelezo,
             'class_id': None, 'class_name': None, 'reason': indok,
         })
 
@@ -76,7 +77,7 @@ def _atalakit(adat):
             szunet(tipus, sor['name'], tol, ig)
             continue
         for eltolas in range((ig - tol).days + 1):
-            kivetel(tol + timedelta(days=eltolas), False, sor['name'])
+            kivetel(tol + timedelta(days=eltolas), sor['kind'] == 'no_lessons', sor['name'])
     for sor in adat['digital_periods']:
         szunet(TanitasiSzunet.TYPE_DIGITALIS, sor['name'], _nap(sor['starts_on']), _nap(sor['ends_on']))
     for sor in adat['extra_school_days']:

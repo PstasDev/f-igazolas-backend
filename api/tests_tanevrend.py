@@ -70,8 +70,8 @@ class TanevrendTests(TestCase):
             [(k['date'], k['is_required'], k['reason'], k['class_id']) for k in rend['overrides']],
             [
                 ('2026-11-21', True, 'Szalagavató', None),
-                ('2027-02-04', False, 'Diáknapok', None),
-                ('2027-02-05', False, 'Diáknapok', None),
+                ('2027-02-04', True, 'Diáknapok', None),
+                ('2027-02-05', True, 'Diáknapok', None),
                 ('2027-03-02', False, 'Kirándulás', self.osztaly.id),
                 ('2027-05-17', False, 'Pünkösdhétfő', None),
             ],
