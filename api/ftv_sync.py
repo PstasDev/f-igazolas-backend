@@ -94,7 +94,6 @@ def get_ftv_headers() -> Dict[str, str]:
         print(f"❌ ERROR: FTV_EXTERNAL_ACCESS_TOKEN not configured in settings!")
         raise FTVSyncError("FTV_EXTERNAL_ACCESS_TOKEN not configured")
     
-    print(f"   🔑 Using FTV token: ***{token[-10:]}***")
     
     return {
         'Authorization': f'Bearer {token}',
@@ -150,7 +149,6 @@ def fetch_ftv_user_absences(user_id: int, debug_performance: bool = False) -> Li
         print(f"   📡 FTV API Request:")
         print(f"      URL: {url}")
         print(f"      Params: {params}")
-        print(f"      Headers: Authorization=Bearer ***{settings.FTV_EXTERNAL_ACCESS_TOKEN[-10:] if settings.FTV_EXTERNAL_ACCESS_TOKEN else 'NOT SET'}***")
         
         response = requests.get(
             url,
@@ -178,7 +176,6 @@ def fetch_ftv_user_absences(user_id: int, debug_performance: bool = False) -> Li
         print(f"   ✗ FTV API ERROR: {str(e)}")
         if hasattr(e, 'response') and e.response is not None:
             print(f"      Response Status: {e.response.status_code}")
-            print(f"      Response Body: {e.response.text[:500]}")
         logger.error(f"Error fetching FTV absences for user {user_id}: {str(e)}")
         raise FTVSyncError(f"Failed to fetch FTV user absences: {str(e)}")
 
@@ -207,7 +204,6 @@ def fetch_ftv_class_absences_by_year_szekcio(start_year: int, szekcio: str, debu
         print(f"   📡 FTV API Request (by year/szekcio):")
         print(f"      URL: {url}")
         print(f"      Params: {params}")
-        print(f"      Headers: Authorization=Bearer ***{settings.FTV_EXTERNAL_ACCESS_TOKEN[-10:] if settings.FTV_EXTERNAL_ACCESS_TOKEN else 'NOT SET'}***")
         
         response = requests.get(
             url,
@@ -235,7 +231,6 @@ def fetch_ftv_class_absences_by_year_szekcio(start_year: int, szekcio: str, debu
         print(f"   ✗ FTV API ERROR: {str(e)}")
         if hasattr(e, 'response') and e.response is not None:
             print(f"      Response Status: {e.response.status_code}")
-            print(f"      Response Body: {e.response.text[:500]}")
         logger.error(f"Error fetching FTV absences for class {start_year}/{szekcio}: {str(e)}")
         raise FTVSyncError(f"Failed to fetch FTV class absences: {str(e)}")
 
@@ -252,8 +247,7 @@ def fetch_ftv_profile_by_email(email: str) -> Optional[Dict]:
     """
     try:
         url = f"{FTV_BASE_URL}/profile/{email}"
-        print(f"   📡 FTV Profile Request:")
-        print(f"      URL: {url}")
+        print(f"   📡 FTV Profile Request")
         
         response = requests.get(
             url,
@@ -269,11 +263,10 @@ def fetch_ftv_profile_by_email(email: str) -> Optional[Dict]:
             
         response.raise_for_status()
         profile_data = response.json()
-        print(f"      Result: {profile_data}")
         return profile_data
     except requests.RequestException as e:
-        print(f"   ✗ FTV Profile ERROR: {str(e)}")
-        logger.error(f"Error fetching FTV profile for {email}: {str(e)}")
+        # Az URL-ben a diák e-mail-címe áll, ezért csak a hiba fajtája kerül a naplóba
+        logger.error(f"Error fetching FTV profile: {type(e).__name__}")
         return None
 
 
@@ -290,7 +283,8 @@ def fetch_ftv_profile_by_email(email: str) -> Optional[Dict]:
         response.raise_for_status()
         return response.json()
     except requests.RequestException as e:
-        logger.error(f"Error fetching FTV profile for {email}: {str(e)}")
+        # Az URL-ben a diák e-mail-címe áll, ezért csak a hiba fajtája kerül a naplóba
+        logger.error(f"Error fetching FTV profile: {type(e).__name__}")
         return None
 
 
@@ -346,19 +340,19 @@ def sync_or_create_user(ftv_absence: Dict, osztaly: Osztaly) -> Optional[User]:
             email=email,
             first_name=first_name,
             last_name=last_name,
-            password=f"{last_name.lower()}{first_name.lower()}123"  # Default password
+            # Nincs kezdő jelszó: SZLG+ fiókkal lép be, vagy az „Elfelejtett jelszó” úton kér elsőt
         )
-        logger.info(f"Created new user: {username} ({email})")
+        logger.info(f"Created new user: {user.id}")
     
     # Ensure profile exists
     profile, created = Profile.objects.get_or_create(user=user)
     if created:
-        logger.info(f"Created profile for user: {username}")
+        logger.info(f"Created profile for user: {user.id}")
     
     # Add to class if not already there
     if not osztaly.tanulok.filter(id=user.id).exists():
         osztaly.tanulok.add(user)
-        logger.info(f"Added {username} to class {osztaly}")
+        logger.info(f"Added user {user.id} to class {osztaly}")
     
     return user
 
@@ -587,7 +581,7 @@ def sync_user_absences_from_ftv(user: User, debug_performance: bool = False) -> 
     """
     print(f"\n{'='*80}")
     print(f"🔄 STARTING USER FTV SYNC")
-    print(f"   User: {user.username} ({user.email})")
+    print(f"   User ID: {user.id}")
     print(f"   Debug Performance: {debug_performance}")
     print(f"{'='*80}\n")
     
@@ -633,7 +627,7 @@ def sync_user_absences_from_ftv(user: User, debug_performance: bool = False) -> 
             raise FTVSyncError(f"User {user.username} has no email address for FTV lookup")
         
         # Fetch user profile from FTV by email to get FTV user ID
-        print(f"🌐 Fetching FTV profile by email: {user.email}")
+        print(f"🌐 Fetching FTV profile by email")
         logger.info(f"Fetching FTV profile for user {user.username} ({user.email})...")
         try:
             ftv_profile = fetch_ftv_profile_by_email(user.email)
@@ -920,7 +914,7 @@ def sync_class_absences_from_ftv(osztaly: Osztaly, debug_performance: bool = Fal
                         print(f"      ✗ ERROR: Failed to sync/create user - SKIPPING")
                         continue
                     
-                    print(f"      ✓ User: {user.username}")
+                    print(f"      ✓ User ID: {user.id}")
                     synced_users.add(user.id)
                     
                     # Sync absence record

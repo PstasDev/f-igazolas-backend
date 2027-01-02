@@ -23,7 +23,7 @@ from .models import (
     TanitasiSzunet, Override, PermissionChangeLog,
     ChangeNote, ChangeNoteImage
 )
-from . import bkk_menetrend
+from . import bkk_menetrend, login_guard
 from .bkk import fetch_bkk_delays
 from .elozmenyek import elozmenyek
 from .schemas import (
@@ -375,7 +375,7 @@ def is_igazolas_tipus_allowed_for_class(tipus: IgazolasTipus, osztaly: Optional[
 
 # Authentication Endpoints
 
-@api.post("/login", response={200: TokenResponse, 401: ErrorResponse}, auth=None, tags=["Authentication"])
+@api.post("/login", response={200: TokenResponse, 401: ErrorResponse, 429: ErrorResponse}, auth=None, tags=["Authentication"])
 def login(request, response: HttpResponse, data: LoginRequest):
     """
     Login endpoint that returns JWT token.
@@ -383,9 +383,16 @@ def login(request, response: HttpResponse, data: LoginRequest):
     Returns JWT token containing user_id, username, iat, and exp.
     The new app also asks for a renewable session (see app_sessions.py).
     """
+    if login_guard.blocked(data.username):
+        return 429, {
+            'error': 'Too many attempts',
+            'detail': 'Túl sok sikertelen próbálkozás. Próbáld újra 15 perc múlva, vagy lépj be SZLG+ fiókkal.'
+        }
+
     user = authenticate(username=data.username, password=data.password)
     
     if user is None:
+        login_guard.failed(data.username)
         return 401, {
             'error': 'Unauthorized',
             'detail': 'Invalid username or password'
@@ -397,6 +404,8 @@ def login(request, response: HttpResponse, data: LoginRequest):
             'detail': 'User account is disabled'
         }
     
+    login_guard.succeeded(data.username)
+
     # Update last_login timestamp
     user.last_login = timezone.now()
     user.save(update_fields=['last_login'])
@@ -1464,7 +1473,6 @@ def get_my_igazolas(request, mode: str = "live", debug_performance: str = "false
     print(f"\n{'='*100}")
     print(f"🌐 API ENDPOINT: /igazolas/my")
     print(f"   User: {request.auth.username} (ID: {request.auth.id})")
-    print(f"   Email: {request.auth.email}")
     print(f"   Mode: {mode}")
     print(f"   Debug Performance: {debug_performance}")
     print(f"{'='*100}\n")
@@ -2571,7 +2579,7 @@ def create_diakjaim(request, data: List[DiakjaCreateRequest], class_id: Optional
                     email=student_data.email,
                     first_name=student_data.first_name,
                     last_name=student_data.last_name,
-                    password=f"{student_data.last_name.lower()}{student_data.first_name.lower()}123"  # Default password
+                    # Nincs kezdő jelszó: SZLG+ fiókkal lép be, vagy az „Elfelejtett jelszó” úton kér elsőt
                 )
                 
                 # Create profile
