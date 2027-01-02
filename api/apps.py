@@ -7,3 +7,4 @@ class ApiConfig(AppConfig):
 
     def ready(self):
         from . import elozmenyek  # noqa: F401 - bekapcsolja az igazolások naplózását
+        from . import kepek  # noqa: F401 - a törölt igazolás képe is törlődik
