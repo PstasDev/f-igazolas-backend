@@ -76,6 +76,7 @@ from .admin_utils import (
     log_permission_change, get_permission_history, invalidate_user_sessions,
     get_user_full_name, is_teacher, can_remove_teacher_from_class
 )
+from .tanevrend import SZERKESZTES, SZLG_PLUSZBOL, tanev_rendje
 from .utils import compress_igazolas_image
 from .ftv_sync import (
     sync_user_absences_from_ftv, 
@@ -3031,14 +3032,8 @@ def get_tanev_rendje(request, from_date: str = None, to_date: str = None, class_
         to_date: Optional filter - end date in YYYY-MM-DD format
     
     Returns:
-        Combined data from TanitasiSzunet and Override models
+        School-wide days from SZLG+ and the overrides of the visible classes (api/tanevrend.py)
     """
-    # Parse date filters if provided
-    from datetime import datetime as dt
-    
-    szunetek_query = TanitasiSzunet.objects.all()
-    overrides_query = Override.objects.all()
-
     if class_id is not None:
         osztaly = Osztaly.objects.filter(id=class_id).first()
         if not osztaly:
@@ -3054,59 +3049,14 @@ def get_tanev_rendje(request, from_date: str = None, to_date: str = None, class_
             Osztaly.objects.filter(tanulok=request.auth, archived=False).values_list('id', flat=True)
         )
 
-    overrides_query = overrides_query.filter(
-        Q(class_id__isnull=True) | Q(class_id__in=visible_class_ids)
-    )
-    
-    if from_date:
+    def parse(name, value):
         try:
-            from_date_parsed = dt.strptime(from_date, '%Y-%m-%d').date()
-            szunetek_query = szunetek_query.filter(to_date__gte=from_date_parsed)
-            overrides_query = overrides_query.filter(date__gte=from_date_parsed)
+            return datetime.strptime(value, '%Y-%m-%d').date() if value else None
         except ValueError:
-            logger.warning(f"Invalid from_date format: {from_date}")
-    
-    if to_date:
-        try:
-            to_date_parsed = dt.strptime(to_date, '%Y-%m-%d').date()
-            szunetek_query = szunetek_query.filter(from_date__lte=to_date_parsed)
-            overrides_query = overrides_query.filter(date__lte=to_date_parsed)
-        except ValueError:
-            logger.warning(f"Invalid to_date format: {to_date}")
-    
-    # Fetch data
-    tanitasi_szunetek = szunetek_query.order_by('from_date')
-    overrides = overrides_query.select_related('class_id').order_by('date')
-    
-    # Build response
-    szunetek_data = [
-        {
-            'id': szunet.id,
-            'type': szunet.type,
-            'name': szunet.name,
-            'from_date': szunet.from_date,
-            'to_date': szunet.to_date,
-            'description': szunet.description
-        }
-        for szunet in tanitasi_szunetek
-    ]
-    
-    overrides_data = [
-        {
-            'id': override.id,
-            'date': override.date,
-            'is_required': override.is_required,
-            'class_id': override.class_id.id if override.class_id else None,
-            'class_name': str(override.class_id) if override.class_id else None,
-            'reason': override.reason
-        }
-        for override in overrides
-    ]
-    
-    return 200, {
-        'tanitasi_szunetek': szunetek_data,
-        'overrides': overrides_data
-    }
+            logger.warning(f"Invalid {name} format: {value}")
+            return None
+
+    return 200, tanev_rendje(visible_class_ids, parse('from_date', from_date), parse('to_date', to_date))
 
 
 # ============================================================================
@@ -3286,6 +3236,9 @@ def create_global_override(request, data: OverrideCreateRequest):
             'detail': 'Only superusers can create global overrides'
         }
     
+    if not data.class_id:
+        return 400, {'error': 'Validation error', 'detail': SZERKESZTES}
+
     # Validate class_id if provided
     class_instance = None
     if data.class_id:
@@ -3340,6 +3293,9 @@ def update_global_override(request, override_id: int, data: OverrideUpdateReques
             'detail': f'Override with id {override_id} does not exist'
         }
     
+    if not override.class_id or ('class_id' in data.model_fields_set and data.class_id is None):
+        return 400, {'error': 'Validation error', 'detail': SZERKESZTES}
+
     # Update fields if provided
     if data.date is not None:
         override.date = data.date
@@ -3376,7 +3332,7 @@ def update_global_override(request, override_id: int, data: OverrideUpdateReques
     }
 
 
-@api.delete("/override/global/{override_id}", response={200: dict, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse}, auth=jwt_auth, tags=["Override - Superuser"])
+@api.delete("/override/global/{override_id}", response={200: dict, 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse}, auth=jwt_auth, tags=["Override - Superuser"])
 def delete_global_override(request, override_id: int):
     """
     Delete an existing global override (requires superuser authentication).
@@ -3398,6 +3354,9 @@ def delete_global_override(request, override_id: int):
             'detail': f'Override with id {override_id} does not exist'
         }
     
+    if not override.class_id:
+        return 400, {'error': 'Validation error', 'detail': SZERKESZTES}
+
     override.delete()
     
     logger.info(f"Superuser {request.auth.username} deleted override {override_id}")
@@ -3426,6 +3385,9 @@ def create_tanitasi_szunet(request, data: TanitasiSzunetCreateRequest):
             'detail': 'Only superusers can create school breaks'
         }
     
+    if data.to_date >= SZLG_PLUSZBOL:
+        return 400, {'error': 'Validation error', 'detail': SZERKESZTES}
+
     # Validate dates
     if data.to_date < data.from_date:
         return 400, {
@@ -3476,6 +3438,9 @@ def update_tanitasi_szunet(request, szunet_id: int, data: TanitasiSzunetUpdateRe
             'detail': f'School break with id {szunet_id} does not exist'
         }
     
+    if max(szunet.to_date, data.to_date or szunet.to_date) >= SZLG_PLUSZBOL:
+        return 400, {'error': 'Validation error', 'detail': SZERKESZTES}
+
     # Update fields if provided
     if data.type is not None:
         szunet.type = data.type
@@ -3509,7 +3474,7 @@ def update_tanitasi_szunet(request, szunet_id: int, data: TanitasiSzunetUpdateRe
     }
 
 
-@api.delete("/tanitasi-szunet/{szunet_id}", response={200: dict, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse}, auth=jwt_auth, tags=["Tanítási Szünet - Superuser"])
+@api.delete("/tanitasi-szunet/{szunet_id}", response={200: dict, 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse}, auth=jwt_auth, tags=["Tanítási Szünet - Superuser"])
 def delete_tanitasi_szunet(request, szunet_id: int):
     """
     Delete an existing school break (requires superuser authentication).
@@ -3531,6 +3496,9 @@ def delete_tanitasi_szunet(request, szunet_id: int):
             'detail': f'School break with id {szunet_id} does not exist'
         }
     
+    if szunet.to_date >= SZLG_PLUSZBOL:
+        return 400, {'error': 'Validation error', 'detail': SZERKESZTES}
+
     szunet.delete()
     
     logger.info(f"Superuser {request.auth.username} deleted school break {szunet_id}")

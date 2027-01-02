@@ -170,6 +170,10 @@ SSO_ISSUER = config(
     'SSO_ISSUER',
     default='http://localhost:8002/o' if DEBUG else 'https://sso.szlg.info/o',
 ).rstrip('/')
+# A tanév rendjét is az SZLG+ szolgálja ki
+SZLG_PLUSZ_API_URL = config(
+    'SZLG_PLUSZ_API_URL', default=SSO_ISSUER.removesuffix('/o') + '/api/v1'
+).rstrip('/')
 SSO_CLIENT_ID = config('SSO_CLIENT_ID', default='')
 SSO_CLIENT_SECRET = config('SSO_CLIENT_SECRET', default='')
 SSO_TOKEN_AUTH_METHOD = config(
