@@ -61,6 +61,11 @@ class ProfileSchema(Schema):
         from_attributes = True
 
 
+class MyProfileSchema(ProfileSchema):
+    # Csak a saját profilban: ebből tudja az app, kinek kell a teljes bemutató
+    login_count: int
+
+
 # Osztaly schemas
 class OsztalySchema(Schema):
     id: int

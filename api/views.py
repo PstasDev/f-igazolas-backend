@@ -29,7 +29,7 @@ from .elozmenyek import elozmenyek
 from .schemas import (
     IgazolasEsemenySchema,
     LoginRequest, TokenResponse, ErrorResponse,
-    ProfileSchema, OsztalySchema, MulasztasSchema,
+    ProfileSchema, MyProfileSchema, OsztalySchema, MulasztasSchema,
     IgazolasTipusSchema, IgazolasSchema, IgazolasCreateRequest, IgazolasEditRequest,
     OsztalySimpleSchema, QuickActionRequest, BulkQuickActionRequest,
     QuickActionResponse, BulkQuickActionResponse, TeacherCommentUpdateRequest,
@@ -450,7 +450,7 @@ def list_profiles(request):
     return 200, result
 
 
-@api.get("/profiles/me", response={200: ProfileSchema, 401: ErrorResponse, 404: ErrorResponse}, auth=jwt_auth, tags=["Profile"])
+@api.get("/profiles/me", response={200: MyProfileSchema, 401: ErrorResponse, 404: ErrorResponse}, auth=jwt_auth, tags=["Profile"])
 def get_my_profile(request):
     """Get current user's profile (requires authentication)"""
     try:
@@ -498,7 +498,8 @@ def get_my_profile(request):
                 for assigned_class in profile.osztalyaim()
             ],
             'is_studios': profile.is_studios,
-            'ftv_registered': ftv_registered
+            'ftv_registered': ftv_registered,
+            'login_count': profile.login_count,
     }
     except Profile.DoesNotExist:
         return 404, {

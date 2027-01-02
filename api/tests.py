@@ -605,6 +605,13 @@ class StudentConsentPrivacyTests(TestCase):
                 self.assertEqual(self.call(user, 'get', f'/mulasztas/{self.uploaded.id}').status_code, uploaded_status)
                 self.assertEqual(self.call(user, 'get', f'/mulasztas/{self.recorded.id}').status_code, recorded_status)
 
+    def test_login_count_is_visible_only_in_own_profile(self):
+        Profile.objects.filter(user=self.student).update(login_count=3)
+        self.assertEqual(self.call(self.student, 'get', '/profiles/me').json()['login_count'], 3)
+        other = self.call(self.teacher, 'get', f'/profiles/{self.profiles[self.student].id}')
+        self.assertEqual(other.status_code, 200)
+        self.assertNotIn('login_count', other.json())
+
     def test_student_hides_and_restores_only_own_absences(self):
         def send(user, hidden):
             return self.call(
