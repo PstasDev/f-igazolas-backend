@@ -585,9 +585,15 @@ class MulasztasUploadSchema(Schema):
     mulasztas_ok: Optional[str] = None
     mulasztas_statusz: Optional[str] = None
     uploaded_at: Optional[datetime] = None
+    elrejtve: bool = False
     # Analysis fields
     matched_igazolas_id: Optional[int] = None
     is_covered: Optional[bool] = None
+
+
+class MulasztasElrejtesRequest(Schema):
+    ids: List[int]
+    elrejtve: bool
 
 
 class MulasztasAnalysisResult(Schema):

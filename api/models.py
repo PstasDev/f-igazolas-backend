@@ -205,6 +205,10 @@ class Mulasztas(models.Model):
                                         verbose_name="Párosított igazolás",
                                         help_text="Az igazolás ami fedezi ezt a mulasztást")
 
+    # A diák elfogadta, hogy igazolatlan marad. Az új Kréta-feltöltés nem írja felül.
+    elrejtve = models.BooleanField(default=False, verbose_name="Elrejtve",
+                                   help_text="A diák elfogadta igazolatlannak, ezért nem kérjük az igazolását")
+
     def __str__(self):
         student = self.uploaded_by_student.username if self.uploaded_by_student else "System"
         return f"{student} - {self.datum} - {self.tantargy}"

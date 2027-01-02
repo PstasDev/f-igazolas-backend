@@ -1,12 +1,15 @@
 import base64
 import hashlib
+import io
 import json
 from datetime import datetime, timedelta
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlencode, urlparse
 
+import openpyxl
 from django.contrib import admin
 from django.contrib.auth.models import User
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -601,6 +604,40 @@ class StudentConsentPrivacyTests(TestCase):
                 self.assertEqual({item['id'] for item in response.json()}, listed)
                 self.assertEqual(self.call(user, 'get', f'/mulasztas/{self.uploaded.id}').status_code, uploaded_status)
                 self.assertEqual(self.call(user, 'get', f'/mulasztas/{self.recorded.id}').status_code, recorded_status)
+
+    def test_student_hides_and_restores_only_own_absences(self):
+        def send(user, hidden):
+            return self.call(
+                user, 'post', '/mulasztas/my/elrejtes', content_type='application/json',
+                data={'ids': [self.uploaded.id, self.recorded.id], 'elrejtve': hidden},
+            )
+
+        for user, count in ((self.classmate, 0), (self.teacher, 0), (self.student, 1)):
+            with self.subTest(user=user.username):
+                self.assertEqual(send(user, True).json(), {'updated_count': count})
+        self.recorded.refresh_from_db()
+        self.assertFalse(self.recorded.elrejtve)
+        listed = self.call(self.student, 'get', '/mulasztas/my').json()['mulasztasok']
+        self.assertEqual([m['elrejtve'] for m in listed], [True])
+        self.assertEqual(send(self.student, False).json(), {'updated_count': 1})
+        listed = self.call(self.student, 'get', '/mulasztas/my').json()['mulasztasok']
+        self.assertEqual([m['elrejtve'] for m in listed], [False])
+
+    def test_hidden_absence_stays_hidden_after_a_new_upload(self):
+        Mulasztas.objects.filter(id=self.uploaded.id).update(elrejtve=True)
+        workbook = openpyxl.Workbook()
+        workbook.active.append(['Dátum', 'Óra', 'Tárgy', 'Téma', 'Típus', 'Igazolt', 'Tanórai', 'Igazolás', 'Rögzítve'])
+        day = self.uploaded.datum.strftime('%Y-%m-%d')
+        workbook.active.append([day, 1, 'Fizika', '', 'Hiányzás', 'Nem', 'Nem', None, day])
+        content = io.BytesIO()
+        workbook.save(content)
+        response = self.call(
+            self.student, 'post', '/mulasztas/upload-ekreta',
+            data={'file': SimpleUploadedFile('kreta.xlsx', content.getvalue())},
+        )
+        self.assertEqual(response.json()['updated_count'], 1)
+        self.uploaded.refresh_from_db()
+        self.assertEqual((self.uploaded.tantargy, self.uploaded.elrejtve), ('Fizika', True))
 
     def test_group_igazolas_cannot_be_created_for_other_students(self):
         start = timezone.now()

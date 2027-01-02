@@ -49,7 +49,7 @@ from .schemas import (
     ActivityHeatmapResponse, ClassesOverviewResponse, TeacherWorkloadResponse,
     TeacherActivityResponse, ApprovalRatesResponse,
     # Mulasztas upload schemas (EXPERIMENTAL)
-    MulasztasUploadSchema, MulasztasAnalysisResult, UploadMulasztasResponse,
+    MulasztasUploadSchema, MulasztasElrejtesRequest, MulasztasAnalysisResult, UploadMulasztasResponse,
     # Group Absences & Period Config schemas
     EligibleStudentsResponse, GroupIgazolasCreateResponse, GroupMembersResponse,
     PeriodConfigResponse, PeriodUsageAnalysisResponse,
@@ -945,6 +945,19 @@ def delete_my_mulasztas(request):
         'message': f'{deleted_count} mulasztás rekord törölve.',
         'deleted_count': deleted_count
     }
+
+
+@api.post("/mulasztas/my/elrejtes", response={200: dict, 401: ErrorResponse}, auth=jwt_auth, tags=["Mulasztas - EXPERIMENTAL"])
+def set_my_mulasztas_elrejtes(request, data: MulasztasElrejtesRequest):
+    """
+    Hide the student's own uploaded absences they accept as unexcused, or bring them back.
+
+    IDs that do not belong to the current user are ignored.
+    """
+    updated = Mulasztas.objects.filter(
+        uploaded_by_student=request.auth, id__in=data.ids
+    ).update(elrejtve=data.elrejtve)
+    return 200, {'updated_count': updated}
 
 
 @api.get("/mulasztas/{mulasztas_id}", response={200: MulasztasSchema, 401: ErrorResponse, 404: ErrorResponse}, auth=jwt_auth, tags=["Mulasztas"])
@@ -4170,6 +4183,7 @@ def analyze_mulasztas_coverage(user: User, include_igazolt: bool = False) -> dic
                     'mulasztas_ok': m.mulasztas_ok,
                     'mulasztas_statusz': m.mulasztas_statusz,
                     'uploaded_at': m.uploaded_at,
+                    'elrejtve': m.elrejtve,
                     'matched_igazolas_id': None,
                     'is_covered': False
                 }
@@ -4260,6 +4274,7 @@ def analyze_mulasztas_coverage(user: User, include_igazolt: bool = False) -> dic
             'mulasztas_ok': mulasztas.mulasztas_ok,
             'mulasztas_statusz': mulasztas.mulasztas_statusz,
             'uploaded_at': mulasztas.uploaded_at,
+            'elrejtve': mulasztas.elrejtve,
             'matched_igazolas_id': matched_igazolas.id if matched_igazolas else None,
             'is_covered': is_covered
         })
