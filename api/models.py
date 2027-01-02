@@ -246,6 +246,12 @@ class IgazolasTipus(models.Model):
         help_text="Ha meg van adva, az igazolástípust csak ez a tagozat használhatja (pl. F).",
     )
     
+    kep_tiltva = models.BooleanField(
+        default=False,
+        verbose_name="Kép csatolása tiltva",
+        help_text="Ehhez a típushoz a diák nem csatolhat képet. A korábban feltöltött képek megmaradnak.",
+    )
+    
     # Categorization and sub-forms
     category = models.CharField(
         max_length=50,

@@ -458,7 +458,7 @@ class IgazolasTipusAdmin(admin.ModelAdmin):
             'fields': ('nev', 'leiras')
         }),
         ('Beállítások', {
-            'fields': ('beleszamit', 'iskolaerdeku')
+            'fields': ('beleszamit', 'iskolaerdeku', 'kep_tiltva')
         }),
         ('Csoportos & Speciális', {
             'fields': ('supports_group_absence', 'requires_studios', 'available_tagozat'),

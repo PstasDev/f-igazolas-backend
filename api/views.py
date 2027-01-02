@@ -641,6 +641,7 @@ def list_osztaly(request):
                     'supports_group_absence': tipus.supports_group_absence,
                     'requires_studios': tipus.requires_studios,
                     'available_tagozat': tipus.available_tagozat,
+                    'kep_tiltva': tipus.kep_tiltva,
                 } for tipus in osztaly.nem_fogadott_igazolas_tipusok.all()
             ]
         }
@@ -696,6 +697,7 @@ def get_osztaly(request, osztaly_id: int):
                 'supports_group_absence': tipus.supports_group_absence,
                 'requires_studios': tipus.requires_studios,
                 'available_tagozat': tipus.available_tagozat,
+                'kep_tiltva': tipus.kep_tiltva,
             } for tipus in osztaly.nem_fogadott_igazolas_tipusok.all()
         ]
     }
@@ -1031,6 +1033,7 @@ def list_igazolas_tipus(request):
             'supports_group_absence': tipus.supports_group_absence,
             'requires_studios': tipus.requires_studios,
             'available_tagozat': tipus.available_tagozat,
+            'kep_tiltva': tipus.kep_tiltva,
         }
         result.append(tipus_data)
     
@@ -1140,6 +1143,7 @@ def get_categorized_igazolas_types(request):
             'category': tipus.category,
             'category_emoji': tipus.category_emoji,
             'available_tagozat': tipus.available_tagozat,
+            'kep_tiltva': tipus.kep_tiltva,
         })
     
     # Sort categories and types within
@@ -1220,6 +1224,7 @@ def get_most_used_igazolas_tipus(request):
             'supports_group_absence': tipus.supports_group_absence,
             'requires_studios': tipus.requires_studios,
             'available_tagozat': tipus.available_tagozat,
+            'kep_tiltva': tipus.kep_tiltva,
         }
         result.append(tipus_data)
     
@@ -1256,6 +1261,7 @@ def get_igazolas_tipus(request, tipus_id: int):
         'supports_group_absence': tipus.supports_group_absence,
         'requires_studios': tipus.requires_studios,
         'available_tagozat': tipus.available_tagozat,
+        'kep_tiltva': tipus.kep_tiltva,
     }
 
 
@@ -1693,6 +1699,8 @@ def create_igazolas(request, data: IgazolasCreateRequest):
             'error': 'Permission denied',
             'detail': 'This igazolás type requires stúdiós status',
         }
+    if data.imgDriveURL and tipus.kep_tiltva:
+        return 400, KEP_TILTVA
     
     # Create the igazolas
     # Note: ftv is always False for user-created igazolások
@@ -1997,7 +2005,16 @@ def edit_igazolas(request, igazolas_id: int, data: IgazolasEditRequest):
                 'error': 'Not found',
                 'detail': f'IgazolasTipus with id {data.tipus} does not exist'
             }
+        # A korábban csatolt képet nem töröljük, de képpel együtt nem lehet ilyen típusra váltani
+        if updated_tipus.kep_tiltva and updated_tipus != igazolas.tipus and (igazolas.image or igazolas.imgDriveURL):
+            return 400, {
+                'error': 'Image not allowed',
+                'detail': 'Ehhez az igazoláshoz már van kép, ezért nem lehet erre a típusra átírni. Vond vissza, és add be újra kép nélkül.',
+            }
         igazolas.tipus = updated_tipus
+
+    if data.imgDriveURL and data.imgDriveURL != igazolas.imgDriveURL and igazolas.tipus.kep_tiltva:
+        return 400, KEP_TILTVA
 
     student_class = profile.osztalyom()
     if not is_igazolas_tipus_allowed_for_class(igazolas.tipus, student_class):
@@ -2121,6 +2138,12 @@ def update_teacher_comment(request, igazolas_id: int, data: TeacherCommentUpdate
 
 # Image Upload Endpoint
 
+# Az orvosi igazolás csak jelzés: a hivatalos irat az eKrétán érkezik, ezért ide egészségügyi dokumentum nem kerülhet
+KEP_TILTVA = {
+    'error': 'Image not allowed',
+    'detail': 'Ehhez a típushoz nem lehet képet csatolni. A hivatalos orvosi igazolást az orvos az eKrétán keresztül küldi el.',
+}
+
 @api.get("/igazolas/{igazolas_id}/image", auth=jwt_auth, tags=["Igazolas"])
 def get_igazolas_image(request, igazolas_id: int):
     """
@@ -2178,6 +2201,9 @@ def upload_igazolas_image(request, igazolas_id: int):
     profile = getattr(request.auth, 'profile', None)
     if profile is None or igazolas.profile != profile:
         return 403, {'error': 'Forbidden', 'detail': 'You can only upload images for your own igazolások'}
+
+    if igazolas.tipus.kep_tiltva:
+        return 400, KEP_TILTVA
 
     if 'image' not in request.FILES:
         return 400, {'error': 'No file uploaded', 'detail': 'Az image mező hiányzik a kérésből.'}
@@ -5245,6 +5271,8 @@ def create_group_igazolas(request, eleje: datetime, vege: datetime, tipus: int,
                 'error': 'Permission denied',
                 'detail': 'This igazolás type requires stúdiós status'
             }
+        if imgDriveURL and igazolas_type.kep_tiltva:
+            return 400, KEP_TILTVA
     except IgazolasTipus.DoesNotExist:
         return 404, {
             'error': 'Not found',
@@ -6692,6 +6720,7 @@ def get_permission_matrix(request):
             'beleszamit': tipus.beleszamit,
             'iskolaerdeku': tipus.iskolaerdeku,
             'available_tagozat': tipus.available_tagozat,
+            'kep_tiltva': tipus.kep_tiltva,
         })
     
     return 200, {

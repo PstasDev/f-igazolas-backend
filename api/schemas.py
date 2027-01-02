@@ -113,6 +113,7 @@ class IgazolasTipusSchema(Schema):
     supports_group_absence: bool
     requires_studios: bool
     available_tagozat: Optional[str] = None
+    kep_tiltva: bool = False
     
     class Config:
         from_attributes = True
